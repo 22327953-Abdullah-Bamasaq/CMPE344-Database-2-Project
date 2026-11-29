@@ -1,223 +1,159 @@
 
-import sqlite3
+import os
+import psycopg
+from dotenv import load_dotenv
+
+# Load database connection settings from .env
+load_dotenv()
+
+DATABASE_URL = os.getenv("SUPABASE_DB_URL")
 
 
+def get_connection():
+    """Connect Python to the Supabase PostgreSQL database."""
 
-# DATABASE CONNECTION
+    if not DATABASE_URL:
+        raise ValueError(
+            "SUPABASE_DB_URL is missing. Check your .env file."
+        )
+
+    return psycopg.connect(
+        DATABASE_URL,
+        sslmode="require"
+    )
 
 
-def get_connection(database_path):
+# 1. Call a database function to calculate an order total
+def calculate_order_total(order_id):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT public.calculate_order_total(%s);",
+                (order_id,)
+            )
+            result = cur.fetchone()
 
-    connection = sqlite3.connect(database_path)
-
-    connection.execute("PRAGMA foreign_keys = ON")
-
-    connection.row_factory = sqlite3.Row
-
-    return connection
+    return result[0]
 
 
-# =========================================
-# PROCEDURE 1: CREATE ORDER
-# =========================================
+# 2. Call a database function to get restaurant average rating
+def get_average_restaurant_rating(restaurant_id):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT public.get_average_restaurant_rating(%s);",
+                (restaurant_id,)
+            )
+            result = cur.fetchone()
 
-def create_order(
-    database_path,
-    customer_id,
-    restaurant_id,
-    delivery_address,
-    items,
-    notes=None
-):
+    return result[0]
 
-    connection = get_connection(database_path)
 
-    try:
-
-        with connection:
-
-            cursor = connection.execute(
-                """
-                INSERT INTO ORDERS
-                (customer_id, restaurant_id,
-                 delivery_address, notes)
-                VALUES (?, ?, ?, ?)
-                """,
-                (
-                    customer_id,
-                    restaurant_id,
-                    delivery_address,
-                    notes
-                )
+# 3. Call a stored procedure to update order status
+def update_order_status(order_id, new_status):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "CALL public.update_order_status(%s, %s);",
+                (order_id, new_status)
             )
 
-            order_id = cursor.lastrowid
-
-            for item_id, quantity in items:
-
-                if quantity <= 0:
-                    raise ValueError(
-                        "Quantity must be greater than zero"
-                    )
-
-                item = connection.execute(
-                    """
-                    SELECT price, is_available
-                    FROM MENU_ITEMS
-                    WHERE item_id = ?
-                    AND restaurant_id = ?
-                    """,
-                    (item_id, restaurant_id)
-                ).fetchone()
-
-                if item is None:
-                    raise ValueError(
-                        "Item does not belong to this restaurant"
-                    )
-
-                if item["is_available"] != 1:
-                    raise ValueError(
-                        "Menu item is unavailable"
-                    )
-
-                connection.execute(
-                    """
-                    INSERT INTO ORDER_ITEMS
-                    (order_id, item_id, quantity, unit_price)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (
-                        order_id,
-                        item_id,
-                        quantity,
-                        item["price"]
-                    )
-                )
-
-        return order_id
-
-    finally:
-        connection.close()
+    print("Order status updated successfully.")
 
 
-# =========================================
-# PROCEDURE 2: UPDATE ORDER STATUS
-# =========================================
-
-def update_order_status(
-    database_path,
-    order_id,
-    new_status
-):
-
-    allowed_statuses = [
-        "Pending",
-        "Confirmed",
-        "Preparing",
-        "Out for Delivery",
-        "Delivered",
-        "Cancelled"
-    ]
-
-    if new_status not in allowed_statuses:
-        raise ValueError("Invalid order status")
-
-    connection = get_connection(database_path)
-
-    try:
-
-        with connection:
-
-            cursor = connection.execute(
-                """
-                UPDATE ORDERS
-                SET order_status = ?
-                WHERE order_id = ?
-                """,
-                (new_status, order_id)
+# 4. Call a stored procedure to assign a delivery driver
+def assign_delivery_driver(order_id, driver_id):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "CALL public.assign_delivery_driver(%s, %s::uuid);",
+                (order_id, driver_id)
             )
 
-            if cursor.rowcount == 0:
-                raise ValueError("Order not found")
-
-    finally:
-        connection.close()
+    print("Delivery driver assigned successfully.")
 
 
-# =========================================
-# FUNCTION 1: CALCULATE ORDER TOTAL
-# =========================================
+# 5. Display order status history
+def show_order_history(order_id):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT old_status, new_status, changed_at
+                FROM public.order_status_history
+                WHERE order_id = %s
+                ORDER BY changed_at DESC;
+                """,
+                (order_id,)
+            )
 
-def calculate_order_total(database_path, order_id):
+            records = cur.fetchall()
 
-    connection = get_connection(database_path)
+    if not records:
+        print("No status history found.")
+        return
 
-    try:
+    print("\nOrder Status History:")
 
-        result = connection.execute(
-            """
-            SELECT COALESCE(
-                SUM(quantity * unit_price), 0
-            ) AS total
-            FROM ORDER_ITEMS
-            WHERE order_id = ?
-            """,
-            (order_id,)
-        ).fetchone()
-
-        return result["total"]
-
-    finally:
-        connection.close()
-
-
-# =========================================
-# FUNCTION 2: RESTAURANT AVERAGE RATING
-# =========================================
-
-def restaurant_average_rating(
-    database_path,
-    restaurant_id
-):
-
-    connection = get_connection(database_path)
-
-    try:
-
-        result = connection.execute(
-            """
-            SELECT AVG(rating) AS average_rating
-            FROM REVIEWS
-            WHERE restaurant_id = ?
-            """,
-            (restaurant_id,)
-        ).fetchone()
-
-        return result["average_rating"]
-
-    finally:
-        connection.close()
+    for old_status, new_status, changed_at in records:
+        print(
+            f"{old_status} -> {new_status} | {changed_at}"
+        )
 
 
-# =========================================
-# TEST FUNCTIONS
-# =========================================
+# Main menu
+def main():
+    while True:
+        print("\n===== Online Food Delivery Database =====")
+        print("1. Calculate Order Total")
+        print("2. Get Restaurant Average Rating")
+        print("3. Update Order Status")
+        print("4. Assign Delivery Driver")
+        print("5. Show Order Status History")
+        print("0. Exit")
+
+        choice = input("Choose an option: ")
+
+        try:
+            if choice == "1":
+                order_id = int(input("Enter Order ID: "))
+                total = calculate_order_total(order_id)
+                print("Order Total:", total)
+
+            elif choice == "2":
+                restaurant_id = int(
+                    input("Enter Restaurant ID: ")
+                )
+                rating = get_average_restaurant_rating(
+                    restaurant_id
+                )
+                print("Average Rating:", rating)
+
+            elif choice == "3":
+                order_id = int(input("Enter Order ID: "))
+                status = input("Enter New Status: ")
+                update_order_status(order_id, status)
+
+            elif choice == "4":
+                order_id = int(input("Enter Order ID: "))
+                driver_id = input("Enter Driver Profile UUID: ")
+                assign_delivery_driver(order_id, driver_id)
+
+            elif choice == "5":
+                order_id = int(input("Enter Order ID: "))
+                show_order_history(order_id)
+
+            elif choice == "0":
+                print("Goodbye!")
+                break
+
+            else:
+                print("Invalid choice. Try again.")
+
+        except (ValueError, psycopg.Error) as error:
+            print("Error:", error)
+
 
 if __name__ == "__main__":
-
-    DATABASE_PATH = "food_delivery.db"
-
-    total = calculate_order_total(
-        DATABASE_PATH,
-        1
-    )
-
-    print("Order Total:", total)
-
-    rating = restaurant_average_rating(
-        DATABASE_PATH,
-        1
-    )
-
-    print("Restaurant Average Rating:", rating)
+    main()
 

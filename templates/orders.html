@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Orders - Online Food Delivery Platform</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header class="header">
+    <div class="logo">FoodDelivery DB 🍕</div>
+    <nav>
+        <a href="/">Home</a>
+        <a href="/menu">Restaurants & Menu</a>
+        <a href="/orders">My Orders</a>
+        <a href="/admin">Admin Dashboard</a>
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+        <a href="/logout">Logout</a>
+    </nav>
+</header>
+
+<section class="menu-section">
+    <h1 class="menu-title">My Orders 📦</h1>
+    <div id="orders-list" style="max-width: 800px; margin: 0 auto;">
+        <p style="text-align:center;">Loading orders...</p>
+    </div>
+</section>
+
+<script>
+async function loadOrders() {
+    try {
+        const res = await fetch('/api/user_orders');
+        const container = document.getElementById('orders-list');
+        if (res.status === 401) {
+            container.innerHTML = '<p style="text-align:center;">Please <a href="/login" style="color:#fcbf49;">login</a> to see your orders.</p>';
+            return;
+        }
+        const orders = await res.json();
+        container.innerHTML = '';
+
+        if (!orders || orders.length === 0) {
+            container.innerHTML = '<p style="text-align:center;">No past orders found.</p>';
+            return;
+        }
+
+        orders.forEach(order => {
+            container.innerHTML += `
+                <div style="background:#151b28; padding:20px; border-radius:15px; margin-bottom:20px; border:1px solid rgba(255,255,255,0.08);">
+                    <h3 style="color:#fcbf49;">Order #${order.order_id}</h3>
+                    <p><strong>Status:</strong> ${order.order_status}</p>
+                    <p><strong>Address:</strong> ${order.delivery_address}</p>
+                    <p><strong>Date:</strong> ${new Date(order.order_date).toLocaleString()}</p>
+                    <div style="margin-top:12px;">
+                        <select id="rating-${order.order_id}" style="padding:6px;">
+                            <option value="5">5 ★★★★★</option><option value="4">4 ★★★★</option>
+                            <option value="3">3 ★★★</option><option value="2">2 ★★</option><option value="1">1 ★</option>
+                        </select>
+                        <input type="text" id="comment-${order.order_id}" placeholder="Write a review..." style="padding:6px; width:45%;">
+                        <button onclick="sendReview(${order.order_id})" style="padding:6px 12px; cursor:pointer;">Send Review</button>
+                    </div>
+                </div>
+            `;
+        });
+    } catch (err) {
+        document.getElementById('orders-list').innerHTML = '<p style="text-align:center; color:red;">Failed to load orders.</p>';
+    }
+}
+
+// Send a review for one order
+async function sendReview(orderId) {
+    const res = await fetch('/api/reviews/add', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            order_id: orderId,
+            rating: parseInt(document.getElementById('rating-' + orderId).value),
+            comment: document.getElementById('comment-' + orderId).value
+        })
+    });
+    const data = await res.json();
+    alert(res.ok ? "Thank you for your review!" : "Error: " + data.message);
+}
+
+loadOrders();
+</script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restaurants & Menu - Online Food Delivery Platform</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+<header class="header">
+    <div class="logo">
+        FoodDelivery DB 🍕
+    </div>
+
+    <nav>
+        <a href="/">Home</a>
+        <a href="/menu">Restaurants & Menu</a>
+        <a href="/orders">My Orders</a>
+        <a href="/admin">Admin Dashboard</a>
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+        <a href="/logout">Logout</a>
+    </nav>
+</header>
+
+<section class="menu-section">
+
+    <h1 class="menu-title">
+        Explore Delicious Menu 🍔
+    </h1>
+
+    <!-- Cart Summary Box -->
+    <div class="cart-box">
+        <h2>
+            🛒 Cart Total: $<span id="total">0.00</span>
+        </h2>
+        <button class="order-btn" onclick="placeOrder()">
+            Place Order
+        </button>
+    </div>
+
+    <!-- Dynamic Menu Grid -->
+    <div class="menu-grid" id="menu-container">
+        <p style="text-align:center; width:100%;">Loading menu items from Supabase...</p>
+    </div>
+
+</section>
+
+<script>
+let cart = [];
+let total = 0;
+
+// Picture for each meal, chosen from the meal name.
+// Add a new word here (or a new file in static/images) to support a new kind of food.
+const FOOD_IMAGES = [
+    { words: ['burger', 'sandwich'],                                       file: 'burger' },
+    { words: ['fries', 'potato', 'chips'],                                 file: 'fries' },
+    { words: ['pizza'],                                                    file: 'pizza' },
+    { words: ['cola', 'drink', 'juice', 'water', 'tea', 'coffee', 'soda', 'lemonade', 'ayran', 'milkshake'], file: 'drink' },
+    { words: ['cake', 'ice cream', 'dessert', 'baklava', 'brownie', 'cookie', 'sweet'], file: 'dessert' },
+    { words: ['salad'],                                                    file: 'salad' }
+];
+
+function getFoodImage(name) {
+    const lower = (name || '').toLowerCase();
+    for (const food of FOOD_IMAGES) {
+        if (food.words.some(w => new RegExp('\\b' + w).test(lower))) {   // word must START with the keyword (so "chocolate" is not "cola")
+            return '/static/images/' + food.file + '.svg';
+        }
+    }
+    return '/static/images/default.svg';   // unknown meal
+}
+
+// 1. Fetch Menu items from Flask API
+async function loadMenu() {
+    try {
+        const res = await fetch('/api/menu');
+        const items = await res.json();
+        const container = document.getElementById('menu-container');
+        container.innerHTML = '';
+
+        if (!items || items.length === 0) {
+            container.innerHTML = '<p style="text-align:center; width:100%;">No menu items available right now.</p>';
+            return;
+        }
+
+        items.forEach(item => {
+            container.innerHTML += `
+                <div class="menu-card">
+                    <img src="${getFoodImage(item.item_name)}" alt="${item.item_name}" loading="lazy" onerror="this.onerror=null; this.src='/static/images/default.svg'">
+                    <div class="menu-info">
+                        <h2>${item.item_name}</h2>
+                        <p>${item.description || 'Freshly prepared meal.'}</p>
+                        <h3>$${parseFloat(item.price).toFixed(2)}</h3>
+                        <button onclick="addToCart(${item.item_id}, '${item.item_name}', ${item.price}, ${item.restaurant_id})">
+                            Add To Cart
+                        </button>
+                    </div>
+                </div>
+            `;
+        });
+    } catch (err) {
+        document.getElementById('menu-container').innerHTML = '<p style="text-align:center; width:100%; color:red;">Failed to connect to database.</p>';
+    }
+}
+
+// 2. Add Item to Cart
+function addToCart(itemId, name, price, restId) {
+    const existing = cart.find(i => i.item_id === itemId);
+    if (existing) {
+        existing.qty += 1;
+    } else {
+        cart.push({ item_id: itemId, name: name, price: price, restaurant_id: restId, qty: 1 });
+    }
+    total += price;
+    document.getElementById("total").innerText = total.toFixed(2);
+}
+
+// 3. Place Order (Sends data to Supabase orders & order_items)
+async function placeOrder() {
+    if (cart.length === 0) {
+        alert("Your cart is empty!");
+        return;
+    }
+
+    try {
+        const response = await fetch('/api/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                cart: cart, 
+                address: "Yenişehir, Mersin" 
+            })
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            alert("Order placed successfully! Order ID: #" + data.order_id);
+            cart = [];
+            total = 0;
+            document.getElementById("total").innerText = "0.00";
+        } else {
+            alert("Error: " + data.message);
+        }
+    } catch (err) {
+        alert("Server error while placing order.");
+    }
+}
+
+// Load menu on page load
+loadMenu();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reports - Online Food Delivery Platform</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .panel { background:#151b28; border:1px solid rgba(255,255,255,.08); border-radius:15px; padding:24px; max-width:1100px; margin:0 auto 28px auto; }
+        .panel h2 { color:#fcbf49; font-size:20px; margin-bottom:4px; }
+        .concepts { color:#7f8aa3; font-size:13px; margin-bottom:14px; }
+        .table-wrap { overflow-x:auto; }
+        table.data { width:100%; border-collapse:collapse; font-size:14px; }
+        table.data th { text-align:left; color:#fcbf49; padding:9px; border-bottom:1px solid rgba(255,255,255,.15); white-space:nowrap; }
+        table.data td { padding:9px; border-bottom:1px solid rgba(255,255,255,.06); }
+        .fn-row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+        .fn-row input { padding:9px; width:120px; border-radius:8px; border:1px solid rgba(255,255,255,.15); background:#0b0f1a; color:white; }
+        .btn-main { padding:9px 20px; background:#fcbf49; border:none; border-radius:10px; font-weight:600; cursor:pointer; color:#0b0f1a; }
+        .err { color:#ff8a80; }
+        .back { display:inline-block; margin:0 0 18px 4px; color:#fcbf49; text-decoration:none; }
+    </style>
+</head>
+<body>
+<header class="header">
+    <div class="logo">FoodDelivery DB 🍕</div>
+    <nav>
+        <a href="/">Home</a>
+        <a href="/menu">Restaurants & Menu</a>
+        <a href="/orders">My Orders</a>
+        <a href="/admin">Admin Dashboard</a>
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+        <a href="/logout">Logout</a>
+    </nav>
+</header>
+
+<section class="menu-section">
+    <h1 class="menu-title">Reports 📊</h1>
+    <div style="max-width:1100px; margin:0 auto;"><a class="back" href="/admin/manage">← All management screens</a></div>
+
+    <div class="panel">
+        <h2>Stored functions (PL/pgSQL)</h2>
+        <p class="concepts">calculate_order_total() and get_average_restaurant_rating()</p>
+        <div class="fn-row">
+            <span>Order total for order #</span>
+            <input type="number" id="order-id" min="1" value="1">
+            <button class="btn-main" onclick="callFn('order_total', 'order-id', 'order-result')">Calculate</button>
+            <strong id="order-result"></strong>
+        </div>
+        <div class="fn-row">
+            <span>Average rating for restaurant #</span>
+            <input type="number" id="rest-id" min="1" value="1">
+            <button class="btn-main" onclick="callFn('restaurant_rating', 'rest-id', 'rest-result')">Get rating</button>
+            <strong id="rest-result"></strong>
+        </div>
+    </div>
+
+    <div id="reports"><p style="text-align:center;">Loading reports...</p></div>
+</section>
+
+<script>
+function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g,
+        c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function callFn(kind, inputId, outId) {
+    const id = document.getElementById(inputId).value;
+    const out = document.getElementById(outId);
+    const res = await fetch('/api/admin/functions/' + kind + '/' + encodeURIComponent(id));
+    const data = await res.json();
+    if (!res.ok) { out.className = 'err'; out.textContent = data.message || 'Error'; return; }
+    out.className = '';
+    const v = kind === 'order_total' ? data.total : data.average_rating;
+    out.textContent = '= ' + (v === null ? 'no data' : v);
+}
+
+async function loadReports() {
+    const box = document.getElementById('reports');
+    const res = await fetch('/api/admin/reports');
+    if (res.status === 401 || res.status === 403) {
+        box.innerHTML = '<p style="text-align:center;">Admin only. <a href="/login" style="color:#fcbf49;">Login</a></p>';
+        return;
+    }
+    const reports = await res.json();
+    box.innerHTML = '';
+    reports.forEach(r => {
+        let table = '';
+        if (r.error) {
+            table = `<p class="err">${esc(r.error)}</p>`;
+        } else if (!r.rows.length) {
+            table = '<p style="color:#7f8aa3;">No rows returned.</p>';
+        } else {
+            const cols = Object.keys(r.rows[0]);
+            table = '<div class="table-wrap"><table class="data"><tr>' +
+                cols.map(c => `<th>${esc(c.replace(/_/g, ' '))}</th>`).join('') + '</tr>' +
+                r.rows.map(row => '<tr>' + cols.map(c => `<td>${esc(row[c])}</td>`).join('') + '</tr>').join('') +
+                '</table></div>';
+        }
+        box.innerHTML += `<div class="panel"><h2>${esc(r.title)}</h2>
+            <p class="concepts">${esc(r.concepts)}</p>${table}</div>`;
+    });
+}
+loadReports();
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Management Panel - Online Food Delivery Platform</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .manage-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:22px; max-width:1100px; margin:0 auto; }
+        .manage-card { display:block; background:#151b28; border:1px solid rgba(255,255,255,.08); border-radius:15px; padding:26px; text-decoration:none; color:white; transition:.2s; }
+        .manage-card:hover { transform:translateY(-4px); border-color:rgba(252,191,73,.6); }
+        .manage-card h2 { color:#fcbf49; margin-bottom:8px; font-size:22px; }
+        .manage-card p { color:#b8c0d0; font-size:14px; }
+        .manage-card small { color:#7f8aa3; }
+    </style>
+</head>
+<body>
+<header class="header">
+    <div class="logo">FoodDelivery DB 🍕</div>
+    <nav>
+        <a href="/">Home</a>
+        <a href="/menu">Restaurants & Menu</a>
+        <a href="/orders">My Orders</a>
+        <a href="/admin">Admin Dashboard</a>
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+        <a href="/logout">Logout</a>
+    </nav>
+</header>
+
+<section class="menu-section">
+    <h1 class="menu-title">Management Panel 🛠️</h1>
+    <p style="text-align:center; color:#b8c0d0; margin-bottom:35px;">
+        Each screen can view, add, update and delete records of one table.
+    </p>
+
+    <div class="manage-grid">
+        {% for s in screens %}
+            {% if s.slug != 'users' or is_full_admin %}
+            <a class="manage-card" href="/admin/{{ s.slug }}">
+                <h2>{{ s.title }}</h2>
+                <p>View · Add · Update · Delete</p>
+                <small>table: {{ s.table }}</small>
+            </a>
+            {% endif %}
+        {% endfor %}
+        <a class="manage-card" href="/admin/reports">
+            <h2>Reports 📊</h2>
+            <p>7 SQL queries and stored functions</p>
+            <small>joins · group by · subqueries</small>
+        </a>
+    </div>
+</section>
+</body>
+</html>

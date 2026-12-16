@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Register - Online Food Delivery Platform</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+<header class="header">
+    <div class="logo">
+        FoodDelivery DB 🍕
+    </div>
+
+    <nav>
+        <a href="/">Home</a>
+        <a href="/menu">Restaurants & Menu</a>
+        <a href="/orders">My Orders</a>
+        <a href="/admin">Admin Dashboard</a>
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+        <a href="/logout">Logout</a>
+    </nav>
+</header>
+
+<div class="auth-container">
+    <div class="auth-box">
+        <h1>Create Account 🚀</h1>
+        <p>Join FoodDelivery DB today</p>
+
+        <form id="registerForm">
+            <input 
+                type="text" 
+                id="regName" 
+                placeholder="Full Name" 
+                required>
+
+            <input 
+                type="email" 
+                id="regEmail" 
+                placeholder="Email Address" 
+                required>
+
+            <input 
+                type="text" 
+                id="regPhone" 
+                placeholder="Phone Number" 
+                required>
+
+            <input 
+                type="password" 
+                id="regPassword" 
+                placeholder="Password (min 6 characters)" 
+                minlength="6"
+                required>
+
+            <input 
+                type="password" 
+                id="regPassword2" 
+                placeholder="Confirm Password" 
+                required>
+
+            <select id="regRole" style="width:100%; padding:16px; margin-bottom:20px; border-radius:12px; background:#1e1e1e; color:white; border:none; outline:none;">
+                <option value="3">Customer</option>
+                <option value="2">Restaurant Manager</option>
+                <option value="4">Delivery Driver</option>
+            </select>
+
+            <button type="submit">
+                Register
+            </button>
+        </form>
+
+        <div class="auth-link">
+            Already have an account?
+            <a href="/login">Login</a>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (document.getElementById('regPassword').value !== document.getElementById('regPassword2').value) {
+        alert('Passwords do not match.');
+        return;
+    }
+    const payload = {
+        password: document.getElementById('regPassword').value,
+        full_name: document.getElementById('regName').value,
+        email: document.getElementById('regEmail').value,
+        phone: document.getElementById('regPhone').value,
+        role_id: parseInt(document.getElementById('regRole').value)
+    };
+
+    try {
+        const res = await fetch('/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            alert('Account created successfully! Please login.');
+            window.location.href = '/login';
+        } else {
+            alert('Error: ' + data.message);
+        }
+    } catch (err) {
+        alert('Server connection error.');
+    }
+});
+</script>
+
+</body>
+</html>

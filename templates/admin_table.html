@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ screen.title }} - Management</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .panel { background:#151b28; border:1px solid rgba(255,255,255,.08); border-radius:15px; padding:24px; max-width:1100px; margin:0 auto 30px auto; }
+        .panel h2 { color:#fcbf49; margin-bottom:16px; }
+        .form-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; }
+        .form-grid label { display:block; font-size:13px; color:#b8c0d0; margin-bottom:5px; }
+        .form-grid input[type=text], .form-grid input[type=number], .form-grid input[type=password], .form-grid select, .form-grid textarea {
+            width:100%; padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,.15); background:#0b0f1a; color:white; }
+        .form-grid textarea { min-height:44px; resize:vertical; }
+        .form-grid input:disabled, .form-grid select:disabled { opacity:.55; }
+        .check-row { display:flex; align-items:center; gap:8px; margin-top:26px; }
+        .actions { margin-top:18px; display:flex; gap:10px; }
+        .btn-main { padding:10px 22px; background:#fcbf49; border:none; border-radius:10px; font-weight:600; cursor:pointer; color:#0b0f1a; }
+        .btn-light { padding:10px 22px; background:transparent; border:1px solid rgba(255,255,255,.25); border-radius:10px; color:white; cursor:pointer; }
+        .table-wrap { overflow-x:auto; }
+        table.data { width:100%; border-collapse:collapse; font-size:14px; }
+        table.data th { text-align:left; color:#fcbf49; padding:10px; border-bottom:1px solid rgba(255,255,255,.15); white-space:nowrap; }
+        table.data td { padding:10px; border-bottom:1px solid rgba(255,255,255,.06); vertical-align:top; max-width:260px; word-break:break-word; }
+        table.data tr:hover td { background:rgba(255,255,255,.03); }
+        .row-btn { padding:5px 12px; border-radius:7px; border:none; cursor:pointer; font-weight:600; margin-right:6px; }
+        .row-edit { background:#3b8ee0; color:white; }
+        .row-del { background:#e5483b; color:white; }
+        .msg { padding:10px 14px; border-radius:8px; margin-bottom:14px; display:none; }
+        .msg.ok { background:rgba(80,200,120,.15); color:#7fe0a0; display:block; }
+        .msg.err { background:rgba(229,72,59,.15); color:#ff8a80; display:block; }
+        .back { display:inline-block; margin:0 0 18px 4px; color:#fcbf49; text-decoration:none; }
+        .pill { padding:2px 10px; border-radius:20px; font-size:12px; }
+        .pill.yes { background:rgba(80,200,120,.2); color:#7fe0a0; }
+        .pill.no { background:rgba(229,72,59,.2); color:#ff8a80; }
+    </style>
+</head>
+<body>
+<header class="header">
+    <div class="logo">FoodDelivery DB 🍕</div>
+    <nav>
+        <a href="/">Home</a>
+        <a href="/menu">Restaurants & Menu</a>
+        <a href="/orders">My Orders</a>
+        <a href="/admin">Admin Dashboard</a>
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+        <a href="/logout">Logout</a>
+    </nav>
+</header>
+
+<section class="menu-section">
+    <h1 class="menu-title">{{ screen.title }}</h1>
+    <div style="max-width:1100px; margin:0 auto;"><a class="back" href="/admin/manage">← All management screens</a></div>
+
+    <div class="panel">
+        <h2 id="form-title">Add new record</h2>
+        <div id="msg" class="msg"></div>
+        <div class="form-grid" id="form-grid"></div>
+        <div class="actions">
+            <button class="btn-main" id="save-btn" onclick="saveRecord()">Add</button>
+            <button class="btn-light" id="cancel-btn" onclick="resetForm()" style="display:none;">Cancel edit</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>All records (<span id="count">0</span>)</h2>
+        <div class="table-wrap"><table class="data" id="data-table"></table></div>
+    </div>
+</section>
+
+<script>
+const SCREEN = {{ screen|tojson }};
+const FIELD = {};
+SCREEN.fields.forEach(f => FIELD[f.name] = f);
+let LOOKUPS = {};
+let ROWS = [];
+let editingId = null;
+
+const $ = id => document.getElementById(id);
+function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g,
+        c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function optionsFor(f) {
+    if (f.options) return f.options.map(o => ({value: o, label: o}));
+    if (f.lookup) return LOOKUPS[f.lookup] || [];
+    return null;
+}
+function labelFor(name, value) {
+    const f = FIELD[name];
+    if (value === null || value === undefined) return '';
+    if (f && f.type === 'bool') return value ? '<span class="pill yes">Yes</span>' : '<span class="pill no">No</span>';
+    if (f) {
+        const opts = optionsFor(f);
+        if (opts && f.lookup) {
+            const m = opts.find(o => String(o.value) === String(value));
+            if (m) return esc(m.label);
+        }
+    }
+    if (name.endsWith('_date') || name.endsWith('_at')) { const d = new Date(value); if (!isNaN(d)) return esc(d.toLocaleString()); }
+    return esc(value);
+}
+function showMsg(text, ok) {
+    const m = $('msg'); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err');
+    if (ok) setTimeout(() => { m.className = 'msg'; }, 3500);
+}
+
+function buildForm() {
+    const grid = $('form-grid'); grid.innerHTML = '';
+    SCREEN.fields.filter(f => f.form !== false).forEach(f => {
+        const box = document.createElement('div');
+        let input = '';
+        const opts = optionsFor(f);
+        if (f.type === 'bool') {
+            input = `<div class="check-row"><input type="checkbox" id="f_${f.name}"><span>${esc(f.label)}</span></div>`;
+            box.innerHTML = input;
+        } else {
+            if (opts) {
+                input = `<select id="f_${f.name}"><option value="">-- select --</option>` +
+                    opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('') + `</select>`;
+            } else if (f.type === 'textarea') {
+                input = `<textarea id="f_${f.name}"></textarea>`;
+            } else if (f.type === 'password') {
+                input = `<input type="password" id="f_${f.name}" autocomplete="new-password">`;
+            } else if (f.type === 'number' || f.type === 'int') {
+                input = `<input type="number" step="${f.type === 'int' ? '1' : '0.01'}" id="f_${f.name}">`;
+            } else {
+                input = `<input type="text" id="f_${f.name}">`;
+            }
+            box.innerHTML = `<label>${esc(f.label)}${f.required ? ' *' : ''}</label>${input}`;
+        }
+        grid.appendChild(box);
+    });
+    resetForm();
+}
+
+function resetForm() {
+    editingId = null;
+    SCREEN.fields.filter(f => f.form !== false).forEach(f => {
+        const el = $('f_' + f.name); if (!el) return;
+        el.disabled = false;
+        if (f.type === 'bool') el.checked = f.default !== undefined ? f.default : false;
+        else el.value = f.default !== undefined ? f.default : '';
+    });
+    $('form-title').textContent = 'Add new record';
+    $('save-btn').textContent = 'Add';
+    $('cancel-btn').style.display = 'none';
+}
+
+function editRow(id) {
+    const row = ROWS.find(r => String(r[SCREEN.pk]) === String(id));
+    if (!row) return;
+    editingId = id;
+    SCREEN.fields.filter(f => f.form !== false).forEach(f => {
+        const el = $('f_' + f.name); if (!el) return;
+        if (f.type === 'bool') el.checked = !!row[f.name];
+        else el.value = row[f.name] === null || row[f.name] === undefined ? '' : row[f.name];
+        el.disabled = !!f.insert_only;      // fields that cannot change after creation
+    });
+    $('form-title').textContent = 'Edit record #' + id;
+    $('save-btn').textContent = 'Save changes';
+    $('cancel-btn').style.display = 'inline-block';
+    window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+async function saveRecord() {
+    const body = {};
+    SCREEN.fields.filter(f => f.form !== false).forEach(f => {
+        const el = $('f_' + f.name);
+        if (!el || (editingId !== null && f.insert_only)) return;
+        body[f.name] = f.type === 'bool' ? el.checked : el.value;
+    });
+    const url = '/api/admin/crud/' + SCREEN.slug + (editingId !== null ? '/' + encodeURIComponent(editingId) : '');
+    const res = await fetch(url, {method: editingId !== null ? 'PUT' : 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const out = await res.json();
+    if (res.ok) {
+        showMsg(editingId !== null ? 'Record updated.' : 'Record added.', true);
+        resetForm(); loadRows();
+    } else {
+        showMsg(out.message || ('Error ' + res.status), false);
+    }
+}
+
+async function deleteRow(id) {
+    if (!confirm('Delete record ' + id + '?')) return;
+    const res = await fetch('/api/admin/crud/' + SCREEN.slug + '/' + encodeURIComponent(id), {method: 'DELETE'});
+    const out = await res.json();
+    if (res.ok) { showMsg('Record deleted.', true); if (String(editingId) === String(id)) resetForm(); loadRows(); }
+    else showMsg(out.message || ('Error ' + res.status), false);
+}
+
+function header(name) {
+    return FIELD[name] ? FIELD[name].label : name.replace(/_/g, ' ');
+}
+
+function renderTable() {
+    $('count').textContent = ROWS.length;
+    const cols = SCREEN.list_cols;
+    let html = '<tr>' + cols.map(c => `<th>${esc(header(c))}</th>`).join('') + '<th>Actions</th></tr>';
+    if (ROWS.length === 0) html += `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:#7f8aa3;">No records yet.</td></tr>`;
+    ROWS.forEach(r => {
+        const id = r[SCREEN.pk];
+        html += '<tr>' + cols.map(c => `<td>${labelFor(c, r[c])}</td>`).join('') +
+            `<td style="white-space:nowrap;">
+                <button class="row-btn row-edit" onclick='editRow(${JSON.stringify(String(id))})'>Edit</button>
+                <button class="row-btn row-del" onclick='deleteRow(${JSON.stringify(String(id))})'>Delete</button>
+             </td></tr>`;
+    });
+    $('data-table').innerHTML = html;
+}
+
+async function loadRows() {
+    const res = await fetch('/api/admin/crud/' + SCREEN.slug);
+    if (res.status === 401 || res.status === 403) {
+        const out = await res.json();
+        $('data-table').innerHTML = `<tr><td>${esc(out.message)} <a href="/login" style="color:#fcbf49;">Login</a></td></tr>`;
+        return;
+    }
+    const data = await res.json();
+    if (!res.ok) { showMsg(data.message || 'Failed to load.', false); return; }
+    ROWS = data; renderTable();
+}
+
+async function init() {
+    try {
+        const res = await fetch('/api/admin/lookups');
+        if (res.ok) LOOKUPS = await res.json();
+    } catch (e) {}
+    buildForm();
+    await loadRows();
+}
+init();
+</script>
+</body>
+</html>
